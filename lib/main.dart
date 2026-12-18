@@ -442,7 +442,7 @@ class _TravelState extends State<TravelApp> {
     OutlinedButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.restore),label:const Text('貼上文字／匯入旅程')),
     const Padding(padding:EdgeInsets.all(8),child:Text('可直接貼一般旅遊文字或完整備份。匯入不覆蓋原有旅程；集合提醒需重新設定。')),
     const SizedBox(height:16),
-    const Center(child:Text('V1.0.6・智慧匯入修復版')),
+    const Center(child:Text('V1.0.7・雲端共享測試版')),
     const Center(child:Text('碧玲のAI生活研究室')),
   ];
   @override Widget build(BuildContext context)=>MaterialApp(

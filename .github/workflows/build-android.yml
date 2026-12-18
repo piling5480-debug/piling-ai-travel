@@ -37,6 +37,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Validate cloud configuration and check Google provider
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          python3 - <<'PYCODE'
+          import os, re, json, base64, urllib.request, urllib.error
+          url = os.environ.get('SUPABASE_URL', '').strip()
+          key = os.environ.get('SUPABASE_ANON_KEY', '').strip()
+          if not url and not key:
+              print('Cloud configuration: disabled (local-only build).')
+              raise SystemExit(0)
+          if not re.fullmatch(r'https://[a-z0-9-]+\.supabase\.co/?', url):
+              raise SystemExit('Invalid SUPABASE_URL. Use the HTTPS project URL.')
+          if not key or key.startswith('sb_secret_'):
+              raise SystemExit('Use a project publishable or legacy anon key, never a privileged key.')
+          if not key.startswith('sb_publishable_'):
+              try:
+                  segment = key.split('.')[1]
+                  role = json.loads(base64.urlsafe_b64decode(segment + '=' * (-len(segment) % 4))).get('role')
+                  if role != 'anon': raise ValueError()
+              except Exception:
+                  raise SystemExit('Invalid public key type. Use publishable or legacy anon.')
+          print('Cloud configuration: public URL and key format valid.')
+          # A read-only probe; never print key, response body, or raw exception.
+          try:
+              req = urllib.request.Request(url.rstrip('/')+'/auth/v1/settings', headers={'apikey': key, 'Accept': 'application/json'})
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  settings = json.load(response)
+              print('Supabase Auth settings endpoint: reachable.')
+              google = settings.get('external', {}).get('google')
+              if google is True:
+                  print('Google OAuth provider: enabled.')
+              elif google is False:
+                  print('::warning::Google OAuth provider is not enabled; check Supabase settings.')
+              else:
+                  print('::warning::Google OAuth status was not returned; verify on phone.')
+          except urllib.error.HTTPError as exc:
+              print(f'::warning::Auth settings probe returned HTTP {exc.code}; verify configuration before sharing.')
+          except Exception:
+              print('::warning::Auth settings probe unavailable; phone verification required.')
+          PYCODE
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -63,10 +105,10 @@ jobs:
         with:
           files: Piling-AI-Travel.apk
           prerelease: true
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.6-preview.{0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.7-preview.{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          name: 碧玲のAI旅行管家 V1.0.6 智慧匯入修復版
+          name: 碧玲のAI旅行管家 V1.0.7 雲端共享測試版
           body: |
-            修復既有旅行日記中的行李與住宿、支援 AI 多行飯店與合併欄位；保留旅程、編輯及勾選。雲端協作需啟用後端。開發預覽 APK，未完成手機實機驗收。
+            重新建置以讀取 GitHub Actions 的 SUPABASE_URL 與 SUPABASE_ANON_KEY；保留 V1.0.6 匯入修復、集合提醒及協作權限。雲端參數與 Google provider 狀態由 CI 檢查，實際登入與跨手機同步須實機驗證。內建雙 AI 端點仍需單獨設定。
             提醒：此版本使用測試簽署，可能無法直接覆蓋先前的 APK。
 
