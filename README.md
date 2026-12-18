@@ -1,0 +1,24 @@
+# 碧玲のAI旅行管家 — V1.0 開發預覽
+
+這是第一階段原始碼，不是已驗證的正式 APK。使用 Flutter stable、Android 原生 Kotlin 提醒。無 API 時可使用本機訪客功能。
+
+## GitHub 發布
+1. 在 https://github.com/new 建立公開 `piling-ai-travel`，解壓縮後上傳整個目錄（含隱藏 `.github`）。建議使用 git 或 Claude Code。
+2. Actions → Android APK → Run workflow。成功後在 Artifacts 下載 ZIP，解壓取得 APK。
+3. 建立 `v1.0.0-preview.1` 標籤並推送，工作流程會建立預發布 Release。
+4. 此預覽使用 Flutter 預設測試簽署；正式發布前必須改用持久的私人簽署金鑰，不能保證不同 CI 執行產出的 APK 可覆蓋安裝。
+
+## 本機
+安裝 Flutter stable、JDK17、Android SDK，執行 `python3 bootstrap.py`、`flutter pub get`、`flutter analyze`、`flutter test`、`flutter run`。bootstrap 首次產生 Android 平台檔案；不要重複執行（目前非冪等）。
+
+## AI 與登入
+Supabase 設定 Google OAuth、允許 `com.piling.aitravel://login-callback`。部署 `supabase/functions/plan`，設定伺服器 secrets OPENAI_API_KEY、GEMINI_API_KEY、OPENAI_MODEL、GEMINI_MODEL（選帳號可用模型）。GitHub Actions Variables 設定 AI_ENDPOINT、SUPABASE_URL、SUPABASE_ANON_KEY。AI 端點要求登入；正式開放前須加上配額、限流與濫用防護。勿將模型金鑰放入 APK。登入目前不會同步本機旅程。
+
+## 已寫入
+本機多旅程、各類文字活動 CRUD、行李勾選、台幣預算與支出、外部地圖、PDF（字型需網路）、三種字級、集合倒數與 Android 本機排程（15/10/5/1/0 分鐘）、文字通知、鈴聲、震動、TTS 嘗試、雙 AI 端點及 Google OAuth 入口。
+
+## 尚未完成
+完整結構化 AI 行程驗證、即時景點查證、雲端同步、多人分帳、多幣別、團體集合、票券附件、行程拖曳、離線地圖、正式簽署、AAB、品牌 Logo、完整逐步問答與極簡模式、無障礙實機驗收。提醒需通知與精確鬧鐘權限；勿擾、省電、重啟、強制停止可能影響提醒，重啟後目前不會重排。TTS 背景播放須實機驗證，不應作為唯一集合依據。
+
+## 測試狀態
+本環境無 Flutter / Android SDK，未編譯、未執行 Dart 測試。GitHub repository 查詢回傳 404，未上傳。已提供 CI 與倒數格式單元測試，待首次執行確認。
