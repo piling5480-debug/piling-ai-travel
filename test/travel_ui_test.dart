@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:piling_ai_travel/main.dart';
+import 'package:piling_ai_travel/travel_import_page.dart';
 
 void main() {
   testWidgets('小畫面首頁與集合頁可使用，未出現版面溢位', (tester) async {
@@ -46,20 +47,49 @@ void main() {
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  testWidgets('未串接 AI 可進入本機規劃及旅程備份頁', (tester) async {
+  testWidgets('AI 單頁輸入文字後預覽並儲存，不需要重填需求', (tester) async {
     tester.view.physicalSize = const Size(375, 812);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     SharedPreferences.setMockInitialValues({'mode':1});
-    await tester.pumpWidget(TravelApp(prefs:await SharedPreferences.getInstance()));
+    final prefs=await SharedPreferences.getInstance();
+    await tester.pumpWidget(TravelApp(prefs:prefs));
     await tester.pumpAndSettle();
     await tester.tap(find.text('AI'));
     await tester.pumpAndSettle();
-    expect(find.text('建立本機行程'),findsOneWidget);
-    await tester.tap(find.text('建立本機行程'));
+    final request=find.byKey(const ValueKey('ai-request'));
+    await tester.ensureVisible(request);
+    await tester.enterText(request,'京都 3 天');
+    await tester.pump(const Duration(milliseconds:500));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    final answer=find.byKey(const ValueKey('ai-answer'));
+    await tester.ensureVisible(answer);
+    await tester.enterText(answer,'京都三日遊\n第一天：抵達\n第二天：參觀');
+    await tester.pump(const Duration(milliseconds:500));
+    final save=find.text('預覽並儲存旅程');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
     await tester.pumpAndSettle();
-    expect(find.text('設定旅遊需求'),findsOneWidget);
+    expect(find.text('確認儲存旅程'),findsOneWidget);
+    await tester.tap(find.text('儲存旅程'));
+    await tester.pumpAndSettle();
+    expect(prefs.getString('trips'),contains('京都三日遊'));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('純文字匯入頁在小螢幕可預覽一般文字', (tester) async {
+    tester.view.physicalSize=const Size(320,680);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home:TravelImportPage()));
+    await tester.enterText(find.byKey(const ValueKey('import-text')),'台北一日遊\n早上：大安森林公園');
+    await tester.ensureVisible(find.text('預覽匯入結果'));
+    await tester.tap(find.text('預覽匯入結果'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('辨識到 1 趟旅程'),120,scrollable:find.byType(Scrollable).first);
+    expect(find.text('辨識到 1 趟旅程'),findsOneWidget);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
