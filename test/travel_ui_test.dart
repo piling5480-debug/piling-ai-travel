@@ -171,4 +171,31 @@ void main() {
     expect(invitationCode('邀請：12345678-1234-1234-1234-1234567890ab'),'12345678-1234-1234-1234-1234567890ab');
     expect(invitationCode('無效'),isNull);
   });
+
+  testWidgets('舊旅程行李 0 項：按修復後補回、安全儲存並保留日記', (tester) async {
+    tester.view.physicalSize=const Size(375,812);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final notes=[for(final line in ['【建議行李清單】','☐ 護照','☐ 行動電源','【雨天備案】','改室內']) {'text':line,'amount':0,'done':false}];
+    SharedPreferences.setMockInitialValues({'mode':1,'trips':jsonEncode([{'name':'京都三日遊','budget':30000,'data':{'旅行日記':notes}}])});
+    final prefs=await SharedPreferences.getInstance();
+    await tester.pumpWidget(TravelApp(prefs:prefs));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('旅程'));
+    await tester.pumpAndSettle();
+    final button=find.text('修復住宿與行李清單');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('新增行李清單 2 項'),findsOneWidget);
+    await tester.tap(find.text('確認修復'));
+    await tester.pumpAndSettle();
+    final saved=jsonDecode(prefs.getString('trips')!) as List;
+    expect(saved,hasLength(1));
+    expect(saved.single['data']['旅行日記'],notes);
+    expect((saved.single['data']['行李清單'] as List).map((e)=>e['text']),['護照','行動電源']);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

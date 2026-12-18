@@ -2,6 +2,22 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piling_ai_travel/travel_data.dart';
 
+const kyotoPacking=[
+  '護照','電子機票及住宿確認單','旅遊平安保險','日圓現金','海外刷卡信用卡','手機及充電器',
+  '行動電源','日本網路SIM卡或eSIM','輕便保暖外套','舒適防滑步行鞋','摺疊雨傘','個人常備藥品','保溫瓶','輕便隨身背包',
+];
+const kyotoHeader='旅遊名稱：京都三日・櫻花悠閒雙人之旅 總預算：新臺幣30,000元 旅遊天數：3天2夜 旅遊人數：2人 建議日期：2027年3月29日至4月8日之間擇3天 旅行步調：悠閒慢遊、少走路 交通方式：JR電車、機場巴士、計程車 每日步行目標：3,000至5,000步以內，依體力調整 費用計算：以下均為兩人合計的新臺幣預估費用，實際價格待確認。';
+const kyotoHotel='''【推薦住宿】
+飯店名稱：京都八條口艾爾森特飯店（HOTEL ELCIENT KYŌTO）
+住宿天數：2晚
+房型：雙人房或雙床房
+飯店地址：日本京都市南區東九條東山王町13-13
+交通優勢：鄰近京都車站八條東口，步行約2分鐘。
+飯店特色：設有大浴場，方便每日行程結束後放鬆休息。
+住宿預算：每晚2,800元，兩晚5,600元。
+訂房狀態：尚未預訂，櫻花季房價、空房及住宿稅待確認。''';
+String kyotoChecklist()=>'【建議行李清單】\n${kyotoPacking.map((e)=>'☐ $e').join('\n\n')}\n【雨天備案】\n第1天：改為室內商場\n【官方資料來源】\n京都市官方旅遊指南：https://kyoto.travel/\n【旅遊注意事項】\n尚未預訂。';
+
 void main(){
   const req=TripRequest(destination:'京都',days:3,budget:30000,pace:'悠閒慢遊');
   test('本機草稿包含每一天的可編輯活動與行李清單',(){
@@ -143,5 +159,65 @@ void main(){
     final t=importAITravelText('我的旅程\n早上：出發');
     expect(t['data']['行李清單'],hasLength(basicPackingItems.length));
     expect(t['data']['住宿管理'].first['text'],contains('尚未取得'));
+  });
+
+  test('使用者京都賞櫻原始格式：14 件行李、同一間具名飯店、合併欄位標題及總預算',(){
+    final raw='''$kyotoHeader
+【第1天｜抵達京都・祇園浪漫賞櫻】
+06:00－08:00｜早上｜抵達桃園機場、辦理登機｜機場接駁交通費預估400元
+14:30－15:30｜下午｜飯店寄放行李、辦理入住及休息｜第一晚住宿預估2,800元
+【第2天｜嵐山櫻花山水・岡崎遊船】
+09:30－10:30｜早上｜嵐山渡月橋賞櫻及山水攝影｜免費景點
+【第3天｜京都悠閒早晨・返回臺灣】
+08:30－09:30｜早上｜飯店休息、整理行李及退房｜免費
+$kyotoHotel
+【景點收藏】
+圓山公園
+【全程預算統計】
+兩人來回機票：12,000元
+調整後預估總支出：29,750元
+${kyotoChecklist()}''';
+    for(final t in [parseTravelText(raw).single,importAITravelText(raw)]) {
+      final d=t['data'] as Map;
+      expect(t['name'],'京都三日・櫻花悠閒雙人之旅');
+      expect(t['budget'],30000);
+      expect(d['每日行程'],hasLength(4));
+      final packing=d['行李清單'] as List;
+      expect(packing.map((e)=>e['text']),kyotoPacking);
+      expect(packing.every((e)=>e['done']==false),isTrue);
+      final hotels=d['住宿管理'] as List;
+      expect(hotels,hasLength(2));
+      expect(hotelCandidateName(hotels.first['text'] as String),'京都八條口艾爾森特飯店（HOTEL ELCIENT KYŌTO）');
+      expect(hotels.first['text'],contains('兩晚5,600元'));
+      expect(hotels.first['text'],contains('尚未預訂'));
+      expect(d['旅遊記帳'],isNull);
+    }
+  });
+  test('舊日記 14 件行李可修復，保留既有清單打勾、原日記與手動飯店；重複修復不增加項目',(){
+    Map<String,dynamic> row(String text,{bool done=false})=>{'text':text,'amount':0,'done':done};
+    final original=<String,dynamic>{'name':kyotoHeader.substring(5),'budget':0,'data':<String,dynamic>{
+      '每日行程':[row('第1天｜08:00－09:00｜早上｜出發')],
+      '住宿管理':[row('手動編輯的原住宿')],
+      '行李清單':[row('護照',done:true),row('自訂物品')],
+      '旅行日記':[for(final line in '$kyotoHeader\n$kyotoHotel\n${kyotoChecklist()}'.split('\n'))if(line.isNotEmpty)row(line)],
+    }};
+    final before=encodeTripBackup([original]);
+    final fixed=recoverImportedTrip(original);
+    final data=fixed['data'] as Map;
+    expect(fixed['name'],'京都三日・櫻花悠閒雙人之旅');
+    expect(fixed['budget'],30000);
+    expect(data['行李清單'],hasLength(15));
+    expect((data['行李清單'] as List).first['done'],isTrue);
+    expect((data['行李清單'] as List).map((e)=>e['text']),containsAll(kyotoPacking));
+    expect(data['住宿管理'],hasLength(2));
+    expect(data['旅行日記'],original['data']['旅行日記']);
+    expect(encodeTripBackup([original]),before);
+    expect(recoverImportedTrip(fixed),fixed);
+  });
+  test('不帶括號的標題與不同核取符號也能匯入',(){
+    final t=importPlainTravelText('旅遊名稱：測試\n## 建議行李清單：\n- [ ] 護照\n- ☑ 雨具\n・充電器\n【雨天備案】\n備案');
+    final packing=t['data']['行李清單'] as List;
+    expect(packing.map((e)=>e['text']),['護照','雨具','充電器']);
+    expect(packing.every((e)=>e['done']==false),isTrue);
   });
 }

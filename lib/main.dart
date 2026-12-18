@@ -218,6 +218,33 @@ class _TravelState extends State<TravelApp> {
       if(ok==true&&mounted)await storeTrip(parsed);
     }on FormatException catch(e){msg(e.message);}
   }
+  Future<void> repairImportedTrip() async {
+    if(trip==null)return;
+    final index=selected.clamp(0,trips.length-1).toInt();
+    final original=trips[index];
+    try{
+      final repaired=recoverImportedTrip(original);
+      int count(Map<String,dynamic> t,String key)=>((t['data'] as Map)[key] as List?)?.length??0;
+      final packing=count(repaired,'行李清單')-count(original,'行李清單');
+      final hotels=count(repaired,'住宿管理')-count(original,'住宿管理');
+      final nameChanged=repaired['name']!=original['name'];
+      final budgetChanged=repaired['budget']!=original['budget'];
+      if(packing==0&&hotels==0&&!nameChanged&&!budgetChanged){msg('未找到可補回的新項目。若原文未保留，可使用 AI 頁重新匯入。');return;}
+      final ok=await showDialog<bool>(context:navKey.currentContext!,builder:(c)=>AlertDialog(
+        scrollable:true,title:const Text('修復匯入的旅程'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          if(packing>0)Text('新增行李清單 $packing 項'),
+          if(hotels>0)Text('新增具名住宿 $hotels 間'),
+          if(nameChanged)Text('旅程名稱：${repaired['name']}'),
+          if(budgetChanged)Text('總預算：NT\$${repaired['budget']}'),
+          const SizedBox(height:12),
+          const Text('保留原有旅程、日記、手動修改及既有勾選狀態，不會建立重複旅程。'),
+        ]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('確認修復'))]));
+      if(ok!=true||!mounted)return;
+      setState(()=>trips[index]=editableTrip(repaired));
+      await save();
+      msg('已修復行李 $packing 項、住宿 $hotels 間');
+    }on FormatException catch(e){msg(e.message);}
+  }
   Widget homeMeeting() {
     final next=alarms.where((a)=>remaining(a)>0).toList()..sort((a,b)=>(a['end'] as int).compareTo(b['end'] as int));
     final active=next.isNotEmpty?next.first:null;
@@ -246,6 +273,7 @@ class _TravelState extends State<TravelApp> {
         const Text('匯入的預估費用保留在行程及旅行日記，不列為實際支出。'),
       ]);
       if(key=='行李清單')widgets.add(Card(color:TravelPalette.mint,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Text('已準備 ${rows.where((e)=>e['done']==true).length}／${rows.length} 項',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:19)),const SizedBox(height:8),LinearProgressIndicator(value:rows.isEmpty?0:rows.where((e)=>e['done']==true).length/rows.length),const SizedBox(height:8),const Text('準備完成後打勾，點選文字可編輯。')]))));
+      if((key=='行李清單'||key=='住宿管理')&&sectionCount('旅行日記')>0)widgets.add(OutlinedButton.icon(onPressed:()async{await repairImportedTrip();if(c.mounted)refresh((){});},icon:const Icon(Icons.auto_fix_high),label:const Text('從日記修復住宿與行李')));
       if(key=='住宿管理')widgets.add(const Card(color:TravelPalette.lilac,child:Padding(padding:EdgeInsets.all(12),child:Text('AI 推薦為候選飯店，尚未訂房。請確認實際日期、房價、空房及位置；點選文字可修改。'))));
       if(rows.isEmpty)widgets.add(const Padding(padding:EdgeInsets.all(16),child:Text('尚無項目，可新增內容或由旅程頁匯入文字。')));
       for(final e in rows) {
@@ -328,6 +356,7 @@ class _TravelState extends State<TravelApp> {
     if(trip!=null)...[
       section('目前旅程：${trip!['name']}'),
       if((trip!['budget'] as num)>0)Text('總預算：NT\$${trip!['budget']}'),
+      if(sectionCount('旅行日記')>0)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton.icon(onPressed:repairImportedTrip,icon:const Icon(Icons.auto_fix_high),label:const Text('修復住宿與行李清單'))),
       if(sectionCount('每日行程')>0&&sectionCount('景點收藏')==0)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton.icon(onPressed:reclassifyTrip,icon:const Icon(Icons.auto_awesome),label:const Text('重新分類已匯入的行程'))),
       for(int i=0;i<names.length;i++) Padding(padding:const EdgeInsets.only(bottom:10),child:TravelTile(label:'${names[i]}（${sectionCount(names[i])} 項）',image:artNames[i],color:TravelPalette.shades[i],horizontal:true,onTap:()=>detail(names[i]))),
       OutlinedButton.icon(onPressed:export,icon:const Icon(Icons.picture_as_pdf),label:const Text('匯出 PDF')),
@@ -413,7 +442,7 @@ class _TravelState extends State<TravelApp> {
     OutlinedButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.restore),label:const Text('貼上文字／匯入旅程')),
     const Padding(padding:EdgeInsets.all(8),child:Text('可直接貼一般旅遊文字或完整備份。匯入不覆蓋原有旅程；集合提醒需重新設定。')),
     const SizedBox(height:16),
-    const Center(child:Text('V1.0.5・旅伴協作版')),
+    const Center(child:Text('V1.0.6・智慧匯入修復版')),
     const Center(child:Text('碧玲のAI生活研究室')),
   ];
   @override Widget build(BuildContext context)=>MaterialApp(

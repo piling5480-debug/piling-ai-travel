@@ -120,10 +120,38 @@ String _cleanLine(String value) {
   return line;
 }
 const basicPackingItems=['證件與身分證明','交通票券／訂房資料','手機、充電器與行動電源','換洗衣物','盥洗用品','個人常備藥品','雨具','飲水與隨身用品'];
-String packingItemText(String line)=>line.replaceFirst(RegExp(r'^(?:\[[ xX]\]|[☐☑✓✔]|\d+[.、)]|[-*•])\s*'),'').trim();
+String packingItemText(String line) {
+  var result=line.trim();
+  final marker=RegExp(r'^(?:\[[ xX]\]|(?:✅|🔲|◻️)|[☐☑☒□■✓✔]|\d+[.、)]|[-*•・])\s*');
+  while(marker.hasMatch(result)) { result=result.replaceFirst(marker,'').trim(); }
+  return result;
+}
+final _packingHeading=RegExp(r'^(?:(?:建議|推薦|旅行|旅遊|行前|必備|AI\s*)?行李(?:清單|檢查表)|打包清單|必帶物品)(?:[：:]|[（(].*[）)])?$');
+final _hotelStart=RegExp(r'^(?:首選|備選[一二三123]?|推薦飯店|飯店名稱|住宿名稱|旅館名稱|酒店名稱)\s*[:：]\s*');
+final _metaLabels=r'旅遊名稱|旅程名稱|行程名稱|旅行名稱|全程總預算|總預算|旅遊天數|旅遊人數|建議日期|旅行步調|交通方式|每日步行目標|費用計算|旅遊日期|規劃假設|費用換算';
+final _metadata=RegExp('^(?:$_metaLabels)\\s*[:：]');
+final _joinedMetadata=RegExp('\\s+(?=(?:$_metaLabels)\\s*[:：])');
+Iterable<String> _travelLines(String raw) sync* {
+  for(final line in raw.split(RegExp(r'\r?\n')).map(_cleanLine)) {
+    if(line.isEmpty)continue;
+    if(_metadata.hasMatch(line)) { yield* line.split(_joinedMetadata); }
+    else if(_packingHeading.hasMatch(line)) { yield '【行李清單】'; }
+    else { yield line; }
+  }
+}
+List<String> _groupHotelLines(List<String> lines) {
+  final result=<String>[];
+  for(final line in lines) {
+    final field=RegExp(r'^[^｜|：:]{1,18}\s*[:：]').hasMatch(line);
+    if(result.isNotEmpty&&field&&!_hotelStart.hasMatch(line)&&_hotelStart.hasMatch(result.last)) {
+      result[result.length-1]='${result.last}｜$line';
+    } else { result.add(line); }
+  }
+  return result;
+}
 String hotelCandidateName(String line) {
-  final first=line.split(RegExp(r'[｜|]')).first.trim();
-  return first.replaceFirst(RegExp(r'^(?:首選|備選[一二三123]?|推薦|飯店名稱|住宿名稱)\s*[:：]\s*'),'').trim();
+  final first=line.split(RegExp(r'[｜|\n]')).first.trim();
+  return first.replaceFirst(RegExp(r'^(?:首選|備選[一二三123]?|推薦飯店|推薦|飯店名稱|住宿名稱|旅館名稱|酒店名稱)\s*[:：]\s*'),'').trim();
 }
 final _timeStart=RegExp(r'^\d{1,2}[:：]\d{2}');
 final _dayHeading=RegExp(r'^【?\s*第\s*([0-9一二三四五六七八九十兩]+)\s*[天日]\s*(?:[｜|：:]\s*.*)?】?$');
@@ -153,7 +181,7 @@ Iterable<String> _placesFrom(String activity,{bool route=false}) sync* {
 
 Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
   if(raw.trim().isEmpty||raw.length>100000) throw const FormatException('請輸入 1 至 100000 字的旅遊文字');
-  final lines=raw.split(RegExp(r'\r?\n')).map(_cleanLine).where((line)=>line.isNotEmpty).toList();
+  final lines=_travelLines(raw).toList();
   if(lines.isEmpty) throw const FormatException('沒有可匯入的文字');
   final hasDayHeaders=lines.any(_isDayHeading);
   String? named;
@@ -200,7 +228,7 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
       if(phase=='notes'||phase=='routes')add('旅行日記',line);
       continue;
     }
-    if(RegExp(r'^(?:旅遊天數|旅行步調|旅遊日期|規劃假設|費用換算|總預算|全程總預算|全程預算合計)\s*[:：]').hasMatch(line)
+    if(_metadata.hasMatch(line)||_budgetField.hasMatch(line)
         ||RegExp(r'^第\s*[0-9一二三四五六七八九十兩]+\s*[天日](?:雨天備案|預估費用|行程費用)').hasMatch(line)) {
       add('旅行日記',line);continue;
     }
@@ -232,9 +260,10 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
   // 明確飯店推薦優先，行程內的入住／退房時間仍保留以便編輯。
   if(explicitHotels.isNotEmpty) {
     final rows=(data['住宿管理'] as List?)??[];
+    final groupedHotels=_groupHotelLines(explicitHotels);
     data['住宿管理']=<Map<String,dynamic>>[
-      for(final line in explicitHotels) {'text':line,'amount':0,'done':false},
-      for(final row in rows) if(!explicitHotels.contains(row['text']))Map<String,dynamic>.from(row as Map),
+      for(final line in groupedHotels) {'text':line,'amount':0,'done':false},
+      for(final row in rows) if(!groupedHotels.contains(row['text']))Map<String,dynamic>.from(row as Map),
     ];
   }
   data.putIfAbsent('每日行程',()=>[]);
@@ -243,6 +272,43 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
     for(final line in lines)add('每日行程',line);
   }
   return {'name':name,'budget':budget,'data':data};
+}
+
+
+/// 非破壞式修復舊版誤分類：只從已儲存的旅行日記尋找明確住宿與行李清單，
+/// 不刪除原文、不同步覆蓋別人的資料，保留既有項目及勾選狀態。
+Map<String,dynamic> recoverImportedTrip(Map<String,dynamic> original) {
+  final repaired=decodeTripBackup(encodeTripBackup([original])).single;
+  final data=repaired['data'] as Map;
+  final notes=(data['旅行日記'] as List?)??[];
+  final raw=notes.map((e)=>e['text'] as String).join('\n');
+  if(raw.trim().isEmpty)return repaired;
+  // 舊版日記包含備份標題或超長內容時不強制截斷。
+  final parsed=importPlainTravelText(raw);
+  final source=parsed['data'] as Map;
+  final packing=(source['行李清單'] as List?)??[];
+  final candidates=(source['住宿管理'] as List?)??[];
+  final existingPacking=data.putIfAbsent('行李清單',()=> <Map<String,dynamic>>[]) as List;
+  final seen=existingPacking.map((e)=>packingItemText(e['text'] as String)).toSet();
+  for(final item in packing) {
+    if(seen.add(packingItemText(item['text'] as String)))existingPacking.add(Map<String,dynamic>.from(item as Map));
+  }
+  final existingHotels=data.putIfAbsent('住宿管理',()=> <Map<String,dynamic>>[]) as List;
+  final hotelNames=existingHotels.map((e)=>hotelCandidateName(e['text'] as String)).toSet();
+  final additions=<Map<String,dynamic>>[];
+  for(final item in candidates) {
+    final text=item['text'] as String;
+    // 只補具名候選，不將入住活動或泛稱當作新的飯店。
+    if(_hotelStart.hasMatch(text)&&hotelCandidateName(text).isNotEmpty&&hotelNames.add(hotelCandidateName(text))) {
+      additions.add(Map<String,dynamic>.from(item as Map));
+    }
+  }
+  existingHotels.insertAll(0,additions);
+  // 僅修正舊版將整行欄位當成名稱的情形，不改自訂名稱。
+  final oldName=original['name'] as String;
+  if(_joinedMetadata.hasMatch(oldName)&&_travelLines(raw).any(_titleField.hasMatch))repaired['name']=parsed['name'];
+  if(original['budget']==0&&(parsed['budget'] as num)>0)repaired['budget']=parsed['budget'];
+  return repaired;
 }
 
 /// AI 回答匯入時補上基本行李項目（旅行區域、季節專屬項目由 AI 提供）。

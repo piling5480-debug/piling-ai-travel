@@ -34,7 +34,7 @@ class _TravelImportPageState extends State<TravelImportPage> {
     appBar:AppBar(title:const Text('匯入旅程文字')),
     bottomNavigationBar:preview==null?null:SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:FilledButton.icon(onPressed:()=>Navigator.pop(context,preview),icon:const Icon(Icons.save_outlined),label:const Text('確認匯入並儲存')))),
     body:SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      const Text('貼上旅遊行程、旅行社文字、AI 回答或先前的完整備份。會辨識每日行程、景點、交通、住宿及預算，供你確認。原有旅程不會被覆蓋。'),
+      const Text('貼上旅遊行程、旅行社文字、AI 回答或先前的完整備份。會辨識每日行程、景點、交通、住宿、行李清單及預算，供你確認。原有旅程不會被覆蓋。'),
       const SizedBox(height:12),
       OutlinedButton.icon(onPressed:paste,icon:const Icon(Icons.content_paste),label:const Text('從剪貼簿貼上')),
       const SizedBox(height:12),
@@ -50,6 +50,7 @@ class _TravelImportPageState extends State<TravelImportPage> {
         for(final trip in preview!.take(20)) Card(color:TravelPalette.mint,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(trip['name'] as String,style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
           if((trip['budget'] as num)>0)Text('總預算：NT\$${trip['budget']}'),
+          if(((trip['data']['行李清單'] as List?)??[]).isEmpty) const Text('行李清單：0 項（未辨識到清單，請確認原文）'),
           for(final entry in (trip['data'] as Map).entries) ...[
             Text('${entry.key}：${(entry.value as List).length} 項'),
             for(final item in (entry.value as List).take(2)) Text('• ${item['text']}',maxLines:3,overflow:TextOverflow.ellipsis),

@@ -63,10 +63,10 @@ jobs:
         with:
           files: Piling-AI-Travel.apk
           prerelease: true
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.5-preview.{0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.6-preview.{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          name: 碧玲のAI旅行管家 旅伴協作版
+          name: 碧玲のAI旅行管家 V1.0.6 智慧匯入修復版
           body: |
-            AI 住宿推薦與可勾選行李清單、旅程文字分享及雲端協作介面（需啟用後端）。開發預覽 APK，未完成手機實機驗收。
+            修復既有旅行日記中的行李與住宿、支援 AI 多行飯店與合併欄位；保留旅程、編輯及勾選。雲端協作需啟用後端。開發預覽 APK，未完成手機實機驗收。
             提醒：此版本使用測試簽署，可能無法直接覆蓋先前的 APK。
 
