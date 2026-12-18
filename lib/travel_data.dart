@@ -151,10 +151,10 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
   final headline=lines.first;
   final name=title.trim().isNotEmpty?title.trim():named??(headline.length<=50&&headline.isNotEmpty?headline:'匯入旅程');
   num budget=0;
-  final data=<String,List<Map<String,dynamic>>>{};
+  final data=<String,dynamic>{};
   final placeNames=<String>[];
   void add(String key,String text) {
-    final rows=data.putIfAbsent(key,()=>[]);
+    final rows=data.putIfAbsent(key,()=> <Map<String,dynamic>>[]) as List;
     if(!rows.any((item)=>item['text']==text))rows.add({'text':text,'amount':0,'done':false});
   }
   void addPlace(String place) {

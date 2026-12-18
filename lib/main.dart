@@ -41,14 +41,32 @@ class _TravelState extends State<TravelApp> {
     provider=widget.prefs.getString('aiProvider')=='openai'?'openai':'gemini';
     if(accountConfigured)authSub=Supabase.instance.client.auth.onAuthStateChange.listen((_){if(mounted)setState((){});});
     ticker=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&(page==2||page==0&&alarms.isNotEmpty))setState((){});});}
-  List<Map<String,dynamic>> load(String key)=> (jsonDecode(widget.prefs.getString(key)??'[]') as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+  List<Map<String,dynamic>> load(String key)=> (jsonDecode(widget.prefs.getString(key)??'[]') as List).map((e)=>key=='trips'?editableTrip(Map<String,dynamic>.from(e as Map)):Map<String,dynamic>.from(e as Map)).toList();
   Future<void> save() async { await widget.prefs.setString('trips',jsonEncode(trips)); await widget.prefs.setString('alarms',jsonEncode(alarms)); await widget.prefs.setInt('mode',mode); }
   @override void dispose(){ticker?.cancel();draftTimer?.cancel();authSub?.cancel();aiRequest.dispose();aiAnswer.dispose();aiName.dispose();super.dispose();}
   void msg(String s){if(mounted)messengerKey.currentState?.showSnackBar(SnackBar(content:Text(s)));}
   Future<String?> ask(String title,{String initial='',String hint='',int lines=3}) async {String value=initial;return showDialog<String>(context:navKey.currentContext!,builder:(c)=>AlertDialog(scrollable:true,title:Text(title),content:TextFormField(initialValue:initial,decoration:InputDecoration(labelText:title,hintText:hint.isEmpty?null:hint),onChanged:(v)=>value=v,maxLines:lines),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,value.trim()),child:const Text('確認'))]));}
   Future<void> addTrip() async {final n=await ask('旅程名稱');if(n==null||n.isEmpty)return;setState((){trips.add({'name':n,'budget':0,'data':<String,dynamic>{}});selected=trips.length-1;page=1;});await save();}
   Map<String,dynamic>? get trip=>trips.isEmpty?null:trips[selected.clamp(0,trips.length-1).toInt()];
-  List<dynamic> entries(String key)=>((trip!['data'] as Map).putIfAbsent(key,()=>[]) as List);
+  // 匯入器及舊版備份的 Map/List 泛型不同，不能直接對窄型態 Map 使用 putIfAbsent。
+  // 先統一可編輯資料形狀，再讀取或建立分類；避免存好後點入畫面發生型態例外。
+  Map<String,dynamic> editableTrip(Map<String,dynamic> input) {
+    final result=Map<String,dynamic>.from(input);
+    final sections=<String,dynamic>{};
+    for(final e in (input['data'] as Map).entries) {
+      sections[e.key.toString()]=<dynamic>[for(final row in e.value as List) Map<String,dynamic>.from(row as Map)];
+    }
+    result['data']=sections;return result;
+  }
+  List<dynamic> entries(String key) {
+    final current=trip!;
+    final raw=current['data'] as Map;
+    final found=raw[key];
+    if(found is List)return found;
+    final sections=Map<String,dynamic>.from(raw);
+    final list=<dynamic>[];
+    sections[key]=list;current['data']=sections;return list;
+  }
   Future<void> addEntry(String key) async {final s=await ask(key,hint:key=='旅遊記帳'?'項目名稱':'輸入內容、日期或地址');if(s==null||s.isEmpty)return;double amount=0;if(key=='旅遊記帳'){final a=await ask('金額（新臺幣）');if(a==null)return;final v=double.tryParse(a);if(v==null||!v.isFinite||v<0){msg('請輸入有效金額');return;}amount=v;}setState(()=>entries(key).add({'text':s,'amount':amount,'done':false}));await save();}
   Future<void> openMap(String s) async {final u=Uri.https('www.google.com','/maps/search/',{'api':'1','query':s});if(!await launchUrl(u,mode:LaunchMode.externalApplication))msg('無法開啟地圖');}
   Future<void> export() async {if(trip==null)return;try{final font=await PdfGoogleFonts.notoSansTCRegular();final doc=pw.Document();doc.addPage(pw.MultiPage(theme:pw.ThemeData.withFont(base:font),build:(_)=>[pw.Header(text:trip!['name']),for(final k in names)...[pw.Header(level:1,text:k),for(final e in entries(k))pw.Text('${e['text']}${k=='旅遊記帳'?' NT\$${e['amount']}':''}')]]));await Printing.sharePdf(bytes:await doc.save(),filename:'travel.pdf');}catch(e){msg('PDF 匯出失敗，請確認網路與字型');}}
@@ -70,7 +88,7 @@ class _TravelState extends State<TravelApp> {
   }
   Future<void> storeTrip(Map<String,dynamic> data) async {
     if(!mounted)return;
-    setState((){trips.add(data);selected=trips.length-1;page=1;});
+    setState((){trips.add(editableTrip(data));selected=trips.length-1;page=1;});
     await save();msg('旅程已儲存，可從每日行程及景點收藏查看');
   }
   bool validRequest() {
@@ -168,7 +186,7 @@ class _TravelState extends State<TravelApp> {
     final existing=trips.map((t)=>encodeReadableBackup([t])).toSet();
     final additions=restored.where((t)=>existing.add(encodeReadableBackup([t]))).toList();
     if(additions.isEmpty){final existingIndex=trips.indexWhere((t)=>encodeReadableBackup([t])==encodeReadableBackup([restored.last]));if(existingIndex>=0)setState((){selected=existingIndex;page=1;});msg('旅程已存在，已切換至旅程管理');return;}
-    setState((){trips.addAll(additions);selected=trips.length-1;page=1;});
+    setState((){trips.addAll(additions.map(editableTrip));selected=trips.length-1;page=1;});
     await save();msg('已匯入 ${additions.length} 筆旅程');
   }
   int sectionCount(String key)=>trip==null?0:((trip!['data'] as Map)[key] as List?)?.length??0;
@@ -180,7 +198,7 @@ class _TravelState extends State<TravelApp> {
     final raw=lines.map((e)=>e['text'].toString()).join('\n');
     try{
       final title=original['name'] as String;
-      final parsed=importPlainTravelText(raw);
+      final parsed=editableTrip(importPlainTravelText(raw));
       if(parsed['name']=='匯入旅程')parsed['name']=title;
       if((parsed['budget'] as num)==0)parsed['budget']=original['budget'];
       final data=parsed['data'] as Map;
