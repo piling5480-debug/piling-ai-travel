@@ -23,7 +23,6 @@ abstract final class TravelPalette {
     return base.copyWith(
       scaffoldBackgroundColor: page,
       textTheme: base.textTheme.apply(
-        fontSizeFactor: [1.0, 1.18, 1.36][mode],
         bodyColor: ink, displayColor: ink,
       ),
       appBarTheme: const AppBarTheme(backgroundColor: page, foregroundColor: ink,

@@ -153,6 +153,11 @@ class _TravelState extends State<TravelApp> {
   @override Widget build(BuildContext context)=>MaterialApp(
     navigatorKey:navKey,scaffoldMessengerKey:messengerKey,debugShowCheckedModeBanner:false,
     title:'碧玲のAI旅行管家',theme:TravelPalette.theme(mode),themeMode:ThemeMode.light,
+    builder:(context,child){
+      final media=MediaQuery.of(context);
+      final scale=media.textScaler.scale(16)/16*[1.0,1.18,1.36][mode];
+      return MediaQuery(data:media.copyWith(textScaler:TextScaler.linear(scale)),child:child!);
+    },
     home:Scaffold(
       appBar:AppBar(title:const Text('碧玲のAI旅行管家',style:TextStyle(fontWeight:FontWeight.bold))),
       body:SafeArea(child:ListView(key:PageStorageKey<int>(page),padding:const EdgeInsets.fromLTRB(16,8,16,24),
