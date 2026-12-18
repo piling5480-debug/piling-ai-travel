@@ -107,14 +107,119 @@ String encodeReadableBackup(List<Map<String,dynamic>> trips) {
   return out.toString();
 }
 
-/// 一般行程文字保留每個非空白行，包含日次標題；不捏造景點或時間。
+/// 解析每日標題和時間活動，將明確景點、交通、住宿與附註分流。
+/// 只從原文取材，不查詢或杜撰地點，也不把預估支出當作實際消費。
+String? itineraryDayLabel(String text) {
+  final m=RegExp(r'^第\s*([0-9一二三四五六七八九十兩]+)\s*[天日](?:\s*[｜|：:]|\b)').firstMatch(text);
+  if(m==null)return null;
+  return '第${m.group(1)}天';
+}
+String _cleanLine(String value) => value.trim().replaceFirst(RegExp(r'^#{1,6}\s*'),'').replaceFirst(RegExp(r'^(?:[-*•]\s+)'),'').trim();
+final _timeStart=RegExp(r'^\d{1,2}[:：]\d{2}');
+final _dayHeading=RegExp(r'^【?\s*第\s*([0-9一二三四五六七八九十兩]+)\s*[天日]\s*(?:[｜|：:]\s*.*)?】?$');
+bool _isDayHeading(String l)=>_dayHeading.hasMatch(l)&&!RegExp(r'[｜|：:]\s*\d{1,2}[:：]\d{2}').hasMatch(l)&&(l.startsWith('【')||l.contains('｜')||l.contains('|')||RegExp(r'^第\s*[0-9一二三四五六七八九十兩]+\s*[天日]$').hasMatch(l));
+final _titleField=RegExp(r'^(?:旅遊名稱|旅程名稱|行程名稱|旅行名稱)\s*[:：]\s*(.+)$');
+final _budgetField=RegExp(r'^(?:全程總預算|全程預算合計|總預算)\s*[:：]\s*(?:新[臺台]幣|[臺台]幣|NT\$|TWD|\$)?\s*([0-9,]+(?:\.[0-9]+)?)\s*(萬)?');
+final _placePattern=RegExp(r'(三年坂|二年坂|[\u3400-\u9fffA-Za-z0-9・]{1,30}?(?:神社|寺廟|寺院|寺|竹林小徑|小徑|庭園|森林公園|公園|博物館|美術館|紀念館|古街|老街|市場|商店街|河畔|小路|橋|三年坂|二年坂|舞台|瀑布|城堡|海灘|海岸|教堂|廣場|步道|展望台|溫泉))');
+final _placeAction=RegExp(r'參拜|參觀|散策|散步|欣賞|攝影|美食巡禮|體驗|遊覽|選購|漫遊|探索|觀景|逛|走訪|拜訪');
+String _activityText(String line) {
+  final cleaned=line.replaceFirst(RegExp(r'^第\s*[0-9一二三四五六七八九十兩]+\s*[天日]\s*[｜|]'),'');
+  final pieces=cleaned.split(RegExp(r'[｜|]')).map((x)=>x.trim()).toList();
+  if(pieces.length>=3&&_timeStart.hasMatch(pieces.first))return pieces[2];
+  return line.replaceFirst(RegExp(r'^(?:早上|中午|下午|晚上|傍晚|上午|清晨)\s*[:：]\s*'),'');
+}
+Iterable<String> _placesFrom(String activity,{bool route=false}) sync* {
+  if(!route&&RegExp(r'^(?:步行前往|前往|返回|抵達|搭車|搭機|轉乘|乘車)').hasMatch(activity))return;
+  for(var part in activity.split(RegExp(r'[、，,；;]|至|→'))) {
+    part=part.trim().replaceFirst(RegExp(r'^(?:參觀|遊覽|走訪|拜訪|漫遊|逛逛|到訪|前往|到|遊覽京都的|在)\s*'),'');
+    final match=_placePattern.firstMatch(part);
+    if(match==null)continue;
+    final name=match.group(1)!.replaceFirst(RegExp(r'^(?:參觀|參拜|遊覽|拜訪|散步|散策|走訪|欣賞|逛)'),'');
+    if(name.length<2||name.length>32||RegExp(r'^(?:飯店|機場|店家|主要|附近|自然風景|日式建築|室內|周邊|交通|搭車|步行)').hasMatch(name))continue;
+    // 不把「前往景點」的交通活動誤當景點，也不猜測名稱缺失的泛稱。
+    if(route||_placeAction.hasMatch(activity)||name==part)yield name;
+  }
+}
+
 Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
   if(raw.trim().isEmpty||raw.length>100000) throw const FormatException('請輸入 1 至 100000 字的旅遊文字');
-  final lines=raw.split(RegExp(r'\r?\n')).map((line)=>line.trim()).where((line)=>line.isNotEmpty).toList();
+  final lines=raw.split(RegExp(r'\r?\n')).map(_cleanLine).where((line)=>line.isNotEmpty).toList();
   if(lines.isEmpty) throw const FormatException('沒有可匯入的文字');
-  final headline=lines.first.replaceFirst(RegExp(r'^#+\s*'),'');
-  final name=title.trim().isNotEmpty?title.trim():headline.length<=50&&headline.isNotEmpty?headline:'匯入旅程';
-  return {'name':name,'budget':0,'data':{'每日行程':[for(final line in lines) {'text':line,'amount':0,'done':false}]}};
+  final hasDayHeaders=lines.any(_isDayHeading);
+  String? named;
+  for(final line in lines){final match=_titleField.firstMatch(line);if(match!=null){named=match.group(1);break;}}
+  final headline=lines.first;
+  final name=title.trim().isNotEmpty?title.trim():named??(headline.length<=50&&headline.isNotEmpty?headline:'匯入旅程');
+  num budget=0;
+  final data=<String,List<Map<String,dynamic>>>{};
+  final placeNames=<String>[];
+  void add(String key,String text) {
+    final rows=data.putIfAbsent(key,()=>[]);
+    if(!rows.any((item)=>item['text']==text))rows.add({'text':text,'amount':0,'done':false});
+  }
+  void addPlace(String place) {
+    // 路線與活動中的同名地點只收藏一次；保留較完整的原文名稱。
+    final idx=placeNames.indexWhere((old)=>old==place||(old.length>=3&&place.endsWith(old))||(place.length>=3&&old.endsWith(place)));
+    if(idx<0){placeNames.add(place);}
+    else if(place.length>placeNames[idx].length){placeNames[idx]=place;}
+  }
+  String? day;
+  String phase=hasDayHeaders?'intro':'daily';
+  for(final line in lines) {
+    final budgetMatch=_budgetField.firstMatch(line);
+    if(budgetMatch!=null) {
+      final value=num.tryParse(budgetMatch.group(1)!.replaceAll(',',''))??0;
+      final amount=value*(budgetMatch.group(2)=='萬'?10000:1);
+      if(amount.isFinite&&amount>=0)budget=amount;
+    }
+    if(_titleField.hasMatch(line)){add('旅行日記',line);continue;}
+    final header=_dayHeading.firstMatch(line);
+    if(header!=null&&_isDayHeading(line)) {
+      day='第${header.group(1)}天';phase='daily';continue;
+    }
+    if(line.startsWith('【')&&line.endsWith('】')) {
+      final content=line.substring(1,line.length-1);
+      if(content.contains('景點路線')||content.contains('主要路線'))phase='routes';
+      else if(content.contains('景點收藏')||content=='景點')phase='attractions';
+      else if(content=='每日行程')phase='daily';
+      else if(content=='交通票券')phase='transport';
+      else if(content=='住宿管理'||content=='住宿')phase='hotel';
+      else if(content=='行李清單')phase='packing';
+      else phase='notes';
+      if(phase=='notes'||phase=='routes')add('旅行日記',line);
+      continue;
+    }
+    if(RegExp(r'^(?:旅遊天數|旅行步調|旅遊日期|規劃假設|費用換算|總預算|全程總預算|全程預算合計)\s*[:：]').hasMatch(line)
+        ||RegExp(r'^第\s*[0-9一二三四五六七八九十兩]+\s*[天日](?:雨天備案|預估費用|行程費用)').hasMatch(line)) {
+      add('旅行日記',line);continue;
+    }
+    if(phase=='routes') {
+      add('旅行日記',line);
+      final columns=line.split(RegExp(r'[｜|]'));
+      if(columns.length>=2)for(final place in _placesFrom(columns[1],route:true))addPlace(place);
+      continue;
+    }
+    if(phase=='attractions'){final places=_placesFrom(line,route:true).toList();if(places.isEmpty){add('景點收藏',line);}else{for(final p in places)addPlace(p);}continue;}
+    if(phase=='transport'){add('交通票券',line);continue;}
+    if(phase=='hotel'){add('住宿管理',line);continue;}
+    if(phase=='packing'){add('行李清單',line);continue;}
+    if(phase=='notes'||phase=='intro'){add('旅行日記',line);continue;}
+    final detected=itineraryDayLabel(line);
+    if(detected!=null)day=detected;
+    final row=day!=null&&detected==null?'$day｜$line':line;
+    add('每日行程',row);
+    final act=_activityText(line);
+    for(final place in _placesFrom(act))addPlace(place);
+    if(RegExp(r'(?:搭機|航班|機場接送|HARUKA|JR\s*|計程車|搭乘|高鐵|火車|捷運|地鐵|巴士|公車)').hasMatch(line))add('交通票券',row);
+    if(RegExp(r'飯店入住|辦理退房|住宿預估|旅館入住|酒店入住|住宿費').hasMatch(line))add('住宿管理',row);
+  }
+  for(final place in placeNames)add('景點收藏',place);
+  data.putIfAbsent('每日行程',()=>[]);
+  // 若只有非結構化的資料，仍保留可編輯原文，不擅自捏造行程。
+  if(data['每日行程']!.isEmpty&&data.length<=2&&!hasDayHeaders) {
+    for(final line in lines)add('每日行程',line);
+  }
+  return {'name':name,'budget':budget,'data':data};
 }
 
 List<Map<String,dynamic>> parseTravelText(String raw,{String title=''}) {
@@ -172,7 +277,7 @@ List<Map<String,dynamic>> parseTravelText(String raw,{String title=''}) {
 }
 
 String travelPromptFromText(String request) =>
-  '請依下列旅遊需求，用臺灣繁體中文規劃適合的行程。逐日列出早上、中午、下午及晚上的活動、交通、休息時間與預估費用，每個項目獨立一行，使用純文字，不要用 JSON 或表格。請提供可查證的資料來源，無法確認的景點、價格、營業時間或班次寫「待確認」，不要聲稱已預訂。\n\n旅遊需求：\n${request.trim()}';
+  '請依下列旅遊需求，用臺灣繁體中文規劃適合的行程。逐日列出早上、中午、下午及晚上的活動、交通、休息時間與預估費用，使用純文字：第一行「旅遊名稱：…」，接著「總預算：新臺幣…元」；每日以「【第1天｜主題】」標題開頭，每個活動一行「08:00－09:00｜早上｜景點或活動｜交通及預估費用」。另列「【景點收藏】」每行一個景點名稱、「【全程預算統計】」、「【官方資料來源】」，不要用 JSON 或表格。請提供可查證的資料來源，無法確認的景點、價格、營業時間或班次寫「待確認」，不要聲稱已預訂。\n\n旅遊需求：\n${request.trim()}';
 
 /// 本機草稿使用同一份自然語言需求；天數不明時先產生一天。
 Map<String,dynamic> localDraftFromText(String request,{String title=''}) {

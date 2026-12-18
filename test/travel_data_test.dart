@@ -54,4 +54,62 @@ void main(){
     expect(t['data']['旅行日記'].last['text'],contains('京都 3 天'));
     expect(travelPromptFromText('京都'),contains('純文字'));
   });
+  test('京都三日格式：名稱、三日活動、景點、交通、住宿各自入庫，估價不算支出',(){
+    const raw='''
+這是旅行規劃的測試範例。
+旅遊名稱：京都三日・古都慢旅
+旅遊天數：3天2夜
+總預算：新臺幣80,000元
+【第1天｜抵達京都・祇園】
+08:00－12:00｜早上｜搭機前往關西機場｜預估來回機票NT\$22,000
+13:00－14:45｜下午｜關西機場前往京都車站｜交通：JR HARUKA
+14:45－16:00｜下午｜飯店入住、整理行李｜第一晚住宿預估NT\$12,000
+16:40－17:30｜下午｜八坂神社參拜及攝影｜交通：步行
+17:30－18:30｜傍晚｜祇園花見小路周邊公共道路散策｜交通：步行
+第1天雨天備案｜取消戶外散策，改為室內商場
+第1天預估費用：NT\$40,400。
+【第2天｜嵐山】
+09:30－10:15｜早上｜嵐山竹林小徑散策、自然風景攝影｜免費
+10:15－10:30｜早上｜步行前往天龍寺，保留休息時間
+10:30－11:45｜早上｜天龍寺、曹源池庭園及日式建築欣賞｜預估NT\$180
+14:00－14:45｜下午｜渡月橋及桂川河畔散策、風景攝影
+16:45－18:00｜傍晚｜飯店休息｜第二晚住宿預估NT\$12,000
+【第3天｜清水寺】
+08:00－08:40｜早上｜前往清水寺周邊｜交通：計程車
+08:40－10:00｜早上｜清水寺參拜、清水舞台及古都風景攝影
+10:00－11:00｜早上｜三年坂、二年坂古街散策及日式町家攝影
+12:30－13:30｜中午｜錦市場美食巡禮、京都特色小吃
+15:15－17:00｜下午｜京都車站前往關西機場｜交通：JR HARUKA
+【全程預算統計】
+全程預算合計：NT\$80,000。
+【京都三日景點路線】
+第1天主要步行路線｜八坂神社至花見小路｜約660公尺
+第2天主要步行路線｜竹林小徑、天龍寺、渡月橋｜約1.17公里
+第3天主要步行路線｜清水寺至三年坂｜約570公尺
+【官方資料來源】
+京都官方旅遊資訊：https://kyoto.travel/tw/
+【出發前注意事項】
+所有行程尚未預訂。
+''';
+    final t=importPlainTravelText(raw);
+    final data=t['data'] as Map;
+    expect(t['name'],'京都三日・古都慢旅');
+    expect(t['budget'],80000);
+    final rows=data['每日行程'] as List;
+    expect(rows,hasLength(15));
+    expect(rows.map((e)=>itineraryDayLabel(e['text'] as String)).toSet(),{'第1天','第2天','第3天'});
+    final spots=(data['景點收藏'] as List).map((e)=>e['text']).toList();
+    expect(spots,containsAll(['八坂神社','祇園花見小路','嵐山竹林小徑','天龍寺','曹源池庭園','渡月橋','清水寺','清水舞台','三年坂','二年坂','錦市場']));
+    expect(spots.where((e)=>e.toString().endsWith('花見小路')),hasLength(1));
+    expect(data['交通票券'],isNotEmpty);
+    expect(data['住宿管理'],hasLength(2));
+    expect(data['旅遊記帳'],isNull);
+    expect((data['旅行日記'] as List).any((e)=>e['text'].toString().contains('官方旅遊資訊')),isTrue);
+    expect(parseTravelText(encodeReadableBackup([t])).single,t);
+  });
+  test('舊版行程可重新辨識，不把已帶日期的時間行誤認為標題',(){
+    final t=importPlainTravelText('第1天｜08:00－09:00｜早上｜八坂神社參拜\n第2天｜09:00－10:00｜早上｜清水寺參觀');
+    expect(t['data']['每日行程'],hasLength(2));
+    expect(t['data']['景點收藏'],hasLength(2));
+  });
 }

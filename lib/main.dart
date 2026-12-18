@@ -71,7 +71,7 @@ class _TravelState extends State<TravelApp> {
   Future<void> storeTrip(Map<String,dynamic> data) async {
     if(!mounted)return;
     setState((){trips.add(data);selected=trips.length-1;page=1;});
-    await save();msg('旅程已儲存於本機');
+    await save();msg('旅程已儲存，可從每日行程及景點收藏查看');
   }
   bool validRequest() {
     if(aiRequest.text.trim().isEmpty){setState(()=>aiStatus='請先輸入旅遊需求，例如「京都 3 天，想悠閒慢遊」。');return false;}
@@ -137,7 +137,7 @@ class _TravelState extends State<TravelApp> {
     try{
       final t=importPlainTravelText(aiAnswer.text,title:aiName.text);
       final count=(t['data']['每日行程'] as List).length;
-      final ok=await showDialog<bool>(context:navKey.currentContext!,builder:(c)=>AlertDialog(scrollable:true,title:const Text('確認儲存旅程'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['name'] as String,style:const TextStyle(fontWeight:FontWeight.bold)),Text('共 $count 項行程，仍可逐項編輯。'),const SizedBox(height:8),for(final x in (t['data']['每日行程'] as List).take(3))Text('• ${x['text']}',maxLines:3,overflow:TextOverflow.ellipsis),const Text('AI 建議的景點、價格與交通請自行查證。')]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('繼續編輯')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('儲存旅程'))]));
+      final ok=await showDialog<bool>(context:navKey.currentContext!,builder:(c)=>AlertDialog(scrollable:true,title:const Text('確認儲存旅程'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['name'] as String,style:const TextStyle(fontWeight:FontWeight.bold)),Text('每日行程 $count 項，仍可逐項編輯。'),for(final section in ['景點收藏','交通票券','住宿管理','旅行日記']) if((t['data'][section] as List?)?.isNotEmpty==true) Text('$section：${(t['data'][section] as List).length} 項'),if((t['budget'] as num)>0) Text('總預算：NT\$${t['budget']}（預估，不是實際支出）'),const SizedBox(height:8),for(final x in (t['data']['每日行程'] as List).take(3))Text('• ${x['text']}',maxLines:3,overflow:TextOverflow.ellipsis),const Text('AI 建議的景點、價格與交通請自行查證。')]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('繼續編輯')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('儲存旅程'))]));
       if(ok!=true||!mounted)return;
       await storeTrip(t);
       aiAnswer.clear();aiStatus='';await persistDraft();
@@ -167,9 +167,37 @@ class _TravelState extends State<TravelApp> {
     if(restored==null||restored.isEmpty||!mounted)return;
     final existing=trips.map((t)=>encodeReadableBackup([t])).toSet();
     final additions=restored.where((t)=>existing.add(encodeReadableBackup([t]))).toList();
-    if(additions.isEmpty){msg('沒有新的旅程可匯入');return;}
+    if(additions.isEmpty){final existingIndex=trips.indexWhere((t)=>encodeReadableBackup([t])==encodeReadableBackup([restored.last]));if(existingIndex>=0)setState((){selected=existingIndex;page=1;});msg('旅程已存在，已切換至旅程管理');return;}
     setState((){trips.addAll(additions);selected=trips.length-1;page=1;});
     await save();msg('已匯入 ${additions.length} 筆旅程');
+  }
+  int sectionCount(String key)=>trip==null?0:((trip!['data'] as Map)[key] as List?)?.length??0;
+  Future<void> reclassifyTrip() async {
+    if(trip==null)return;
+    final original=trip!;
+    final lines=(original['data'] as Map)['每日行程'] as List?;
+    if(lines==null||lines.isEmpty){msg('目前沒有行程文字可整理');return;}
+    final raw=lines.map((e)=>e['text'].toString()).join('\n');
+    try{
+      final title=original['name'] as String;
+      final parsed=importPlainTravelText(raw);
+      if(parsed['name']=='匯入旅程')parsed['name']=title;
+      if((parsed['budget'] as num)==0)parsed['budget']=original['budget'];
+      final data=parsed['data'] as Map;
+      final prior=original['data'] as Map;
+      for(final key in travelSections.where((k)=>k!='每日行程')) {
+        final oldItems=prior[key] as List?;
+        if(oldItems==null||oldItems.isEmpty)continue;
+        final newItems=data.putIfAbsent(key,()=>[]);
+        for(final item in oldItems)if(!(newItems as List).any((e)=>e['text']==item['text']))newItems.add(Map<String,dynamic>.from(item as Map));
+      }
+      parsed['name']='${parsed['name']}（重新分類）';
+      final ok=await showDialog<bool>(context:navKey.currentContext!,builder:(c)=>AlertDialog(scrollable:true,title:const Text('重新分類旅程'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('會建立一趟重新分類的旅程副本，不會改動或刪除原來的旅程。'),
+        for(final key in travelSections)if((data[key] as List?)?.isNotEmpty==true)Text('$key：${(data[key] as List).length} 項'),
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('建立分類副本'))]));
+      if(ok==true&&mounted)await storeTrip(parsed);
+    }on FormatException catch(e){msg(e.message);}
   }
   Widget homeMeeting() {
     final next=alarms.where((a)=>remaining(a)>0).toList()..sort((a,b)=>(a['end'] as int).compareTo(b['end'] as int));
@@ -186,7 +214,34 @@ class _TravelState extends State<TravelApp> {
       ])),
     ));
   }
-  void detail(String key){if(trip==null){addTrip();return;}navKey.currentState!.push(MaterialPageRoute(builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Scaffold(appBar:AppBar(title:Text(key)),floatingActionButton:FloatingActionButton.extended(onPressed:()async{await addEntry(key);refresh((){});},icon:const Icon(Icons.add),label:const Text('新增')),body:ListView(padding:const EdgeInsets.all(16),children:[if(key=='旅遊記帳')... [Text('已支出 NT\$${entries(key).fold<double>(0,(s,e)=>s+(e['amount'] as num).toDouble())}'),Text('預算 NT\$${trip!['budget']}'),OutlinedButton(onPressed:()async{final v=double.tryParse(await ask('總預算')??'');if(v!=null&&v.isFinite&&v>=0){trip!['budget']=v;await save();refresh((){});}},child:const Text('設定預算'))],for(final e in entries(key))Card(child:ListTile(title:Text(e['text']),subtitle:key=='旅遊記帳'?Text('NT\$${e['amount']}'):null,leading:key=='行李清單'?Checkbox(value:e['done']==true,onChanged:(v)async{e['done']=v;await save();refresh((){});}):null,onTap:()async{final v=await ask('編輯',initial:e['text']);if(v!=null&&v.isNotEmpty){e['text']=v;await save();refresh((){});}},trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='map'){await openMap(e['text']);}else{entries(key).remove(e);await save();refresh((){});}},itemBuilder:(_)=>[const PopupMenuItem(value:'map',child:Text('開啟地圖')),const PopupMenuItem(value:'delete',child:Text('刪除'))])))])) )));}
+  void detail(String key) {
+    if(trip==null){addTrip();return;}
+    navKey.currentState!.push(MaterialPageRoute(builder:(c)=>StatefulBuilder(builder:(c,refresh){
+      final rows=entries(key);
+      String? currentDay;
+      final widgets=<Widget>[];
+      if(key=='旅遊記帳')widgets.addAll([
+        Text('已支出 NT\$${rows.fold<double>(0,(s,e)=>s+(e['amount'] as num).toDouble())}'),
+        Text('預算 NT\$${trip!['budget']}'),
+        OutlinedButton(onPressed:()async{final v=double.tryParse(await ask('總預算')??'');if(v!=null&&v.isFinite&&v>=0){trip!['budget']=v;await save();refresh((){});}},child:const Text('設定預算')),
+        const Text('匯入的預估費用保留在行程及旅行日記，不列為實際支出。'),
+      ]);
+      if(rows.isEmpty)widgets.add(const Padding(padding:EdgeInsets.all(16),child:Text('尚無項目，可新增內容或由旅程頁匯入文字。')));
+      for(final e in rows) {
+        final text=e['text'].toString();
+        final day=key=='每日行程'?itineraryDayLabel(text):null;
+        if(day!=null&&day!=currentDay) {
+          currentDay=day;
+          widgets.add(Container(margin:const EdgeInsets.only(top:12,bottom:6),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:TravelPalette.lilac,borderRadius:BorderRadius.circular(14)),child:Text(day,style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold))));
+        }
+        widgets.add(Card(child:ListTile(title:Text(text),subtitle:key=='旅遊記帳'?Text('NT\$${e['amount']}'):null,
+          leading:key=='行李清單'?Checkbox(value:e['done']==true,onChanged:(v)async{e['done']=v;await save();refresh((){});}):null,
+          onTap:()async{final v=await ask('編輯',initial:text);if(v!=null&&v.isNotEmpty){e['text']=v;await save();refresh((){});}},
+          trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='map'){await openMap(text);}else{entries(key).remove(e);await save();refresh((){});}},itemBuilder:(_)=>[const PopupMenuItem(value:'map',child:Text('開啟地圖')),const PopupMenuItem(value:'delete',child:Text('刪除'))]))));
+      }
+      return Scaffold(appBar:AppBar(title:Text('$key（${rows.length}）')),floatingActionButton:FloatingActionButton.extended(onPressed:()async{await addEntry(key);refresh((){});},icon:const Icon(Icons.add),label:const Text('新增')),body:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,100),children:widgets));
+    })));
+  }
   Widget section(String text) => Padding(
     padding: const EdgeInsets.only(top: 8, bottom: 12),
     child: Text(text, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
@@ -240,11 +295,15 @@ class _TravelState extends State<TravelApp> {
   List<Widget> tripContent()=>[
     section('我的旅程'),
     FilledButton.icon(onPressed:addTrip,icon:const Icon(Icons.add),label:const Text('新增旅程')),
+    const SizedBox(height:8),
+    OutlinedButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.content_paste),label:const Text('直接匯入旅遊文字')),
     if(trips.isEmpty) const Padding(padding:EdgeInsets.all(16),child:Text('還沒有旅程，先建立一趟旅行吧！')),
     for(int i=0;i<trips.length;i++) Card(color:selected==i?TravelPalette.blue:Colors.white,child:ListTile(title:Text(trips[i]['name']),selected:selected==i,onTap:()=>setState(()=>selected=i),leading:const Icon(Icons.route),trailing:selected==i?const Icon(Icons.check_circle):null)),
     if(trip!=null)...[
       section('目前旅程：${trip!['name']}'),
-      for(int i=0;i<names.length;i++) Padding(padding:const EdgeInsets.only(bottom:10),child:TravelTile(label:names[i],image:artNames[i],color:TravelPalette.shades[i],horizontal:true,onTap:()=>detail(names[i]))),
+      if((trip!['budget'] as num)>0)Text('總預算：NT\$${trip!['budget']}'),
+      if(sectionCount('每日行程')>0&&sectionCount('景點收藏')==0)Padding(padding:const EdgeInsets.only(bottom:8),child:OutlinedButton.icon(onPressed:reclassifyTrip,icon:const Icon(Icons.auto_awesome),label:const Text('重新分類已匯入的行程'))),
+      for(int i=0;i<names.length;i++) Padding(padding:const EdgeInsets.only(bottom:10),child:TravelTile(label:'${names[i]}（${sectionCount(names[i])} 項）',image:artNames[i],color:TravelPalette.shades[i],horizontal:true,onTap:()=>detail(names[i]))),
       OutlinedButton.icon(onPressed:export,icon:const Icon(Icons.picture_as_pdf),label:const Text('匯出 PDF')),
     ],
   ];
@@ -326,7 +385,7 @@ class _TravelState extends State<TravelApp> {
     OutlinedButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.restore),label:const Text('貼上文字／匯入旅程')),
     const Padding(padding:EdgeInsets.all(8),child:Text('可直接貼一般旅遊文字或完整備份。匯入不覆蓋原有旅程；集合提醒需重新設定。')),
     const SizedBox(height:16),
-    const Center(child:Text('V1.0.3・純文字流暢版')),
+    const Center(child:Text('V1.0.4・智慧分類版')),
     const Center(child:Text('碧玲のAI生活研究室')),
   ];
   @override Widget build(BuildContext context)=>MaterialApp(

@@ -37,10 +37,10 @@ jobs:
         with:
           files: Piling-AI-Travel.apk
           prerelease: true
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.3-preview.{0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.4-preview.{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          name: 碧玲のAI旅行管家 純文字流暢版
+          name: 碧玲のAI旅行管家 智慧分類版
           body: |
-            純文字備份與一般行程匯入、單頁 AI 規劃、保留輸入草稿。開發預覽 APK，未完成手機實機驗收。
+            智慧分類每日行程、景點收藏、交通、住宿與總預算；舊行程可建立分類副本。開發預覽 APK，未完成手機實機驗收。
             提醒：此版本使用測試簽署，可能無法直接覆蓋先前的 APK。
 
