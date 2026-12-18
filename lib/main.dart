@@ -54,7 +54,7 @@ class _TravelState extends State<TravelApp> {
         const SizedBox(height:12),
         TextFormField(initialValue:days,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'旅遊天數（1～30 天）'),onChanged:(v)=>days=v,validator:(v){final n=int.tryParse(v??'');return n==null||n<1||n>30?'請輸入 1～30 天':null;}),
         const SizedBox(height:12),
-        TextFormField(keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'全程總預算（NT$，選填）'),onChanged:(v)=>budget=v,validator:(v){if(v==null||v.trim().isEmpty)return null;final n=double.tryParse(v);return n==null||!n.isFinite||n<0?'請輸入有效金額':null;}),
+        TextFormField(keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'全程總預算（NT\$，選填）'),onChanged:(v)=>budget=v,validator:(v){if(v==null||v.trim().isEmpty)return null;final n=double.tryParse(v);return n==null||!n.isFinite||n<0?'請輸入有效金額':null;}),
         const SizedBox(height:12),
         DropdownButtonFormField<String>(value:pace,isExpanded:true,decoration:const InputDecoration(labelText:'旅行步調'),items:const [
           DropdownMenuItem(value:'悠閒慢遊',child:Text('悠閒慢遊')),
