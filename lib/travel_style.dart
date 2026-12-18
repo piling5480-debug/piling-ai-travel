@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 /// 馬卡龍色系：淡色卡片搭配高對比深色文字。
 abstract final class TravelPalette {
   static const ink = Color(0xff30263c);
-  static const plum = Color(0xff75496e);
-  static const page = Color(0xfffff9f7);
+  static const plum = Color(0xffA33D70);
+  static const page = Color(0xfffffbf9);
   static const pink = Color(0xffffdce7);
   static const mint = Color(0xffd5f1e5);
   static const blue = Color(0xffdceeff);
@@ -29,12 +29,12 @@ abstract final class TravelPalette {
         centerTitle: false, elevation: 0),
       filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
         backgroundColor: plum, foregroundColor: Colors.white,
-        minimumSize: const Size(48, 56), padding: const EdgeInsets.all(16),
+        minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         shape: shape, textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
       )),
       outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
         foregroundColor: ink, side: const BorderSide(color: plum),
-        minimumSize: const Size(48, 52), shape: shape,
+        minimumSize: const Size(48, 48), shape: shape,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       )),
       inputDecorationTheme: InputDecorationTheme(
@@ -44,7 +44,7 @@ abstract final class TravelPalette {
       ),
       navigationBarTheme: const NavigationBarThemeData(
         backgroundColor: Colors.white, indicatorColor: pink,
-        height: 80, labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        height: 72, labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       ),
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
@@ -70,21 +70,21 @@ class TravelTile extends StatelessWidget {
   final String label, image;
   final Color color;
   final VoidCallback onTap;
-  final bool horizontal;
+  final bool horizontal, dense;
   const TravelTile({super.key, required this.label, required this.image,
-    required this.color, required this.onTap, this.horizontal = false});
+    required this.color, required this.onTap, this.horizontal = false, this.dense = false});
   @override
   Widget build(BuildContext context) {
     final title = Text(label, textAlign: horizontal ? TextAlign.start : TextAlign.center,
-      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700));
-    final art = TravelArt(image, size: horizontal ? 64 : 84);
+      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize:dense?15:17,fontWeight: FontWeight.w700));
+    final art = TravelArt(image, size: horizontal ? (dense ? 46 : 64) : (dense ? 52 : 84));
     return Semantics(button: true, child: Material(
       color: color, borderRadius: BorderRadius.circular(24), clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(dense ? 10 : 16),
         child: horizontal
           ? Row(children: [art, const SizedBox(width: 16), Expanded(child: title), const Icon(Icons.chevron_right)])
-          : Column(mainAxisSize: MainAxisSize.min, children: [art, const SizedBox(height: 10), title]),
+          : Column(mainAxisSize: MainAxisSize.min, children: [art, SizedBox(height: dense?5:10), title]),
       )),
     ));
   }
@@ -98,25 +98,24 @@ class TravelHero extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
       gradient: const LinearGradient(colors: [TravelPalette.pink, TravelPalette.lilac, TravelPalette.blue]),
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(22),
     ),
-    padding: const EdgeInsets.all(16),
+    padding: const EdgeInsets.all(12),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         ClipRRect(borderRadius: BorderRadius.circular(20),
-          child: Image.asset('assets/brand/spring_cover.webp', width: 108, height: 108,
+          child: Image.asset('assets/brand/spring_cover.webp', width: 68, height: 68,
             fit: BoxFit.cover, semanticLabel: '碧玲のAI旅行管家春日封面')),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('我的旅程', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+          Text('我的旅程', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Text(tripName ?? '準備好下一次出發了嗎？', style: Theme.of(context).textTheme.bodyLarge),
         ])),
       ]),
-      const SizedBox(height: 16),
+      const SizedBox(height: 10),
       FilledButton.icon(onPressed: onPlan, icon: const Icon(Icons.auto_awesome), label: const Text('AI 幫我規劃旅行')),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(onPressed: onTrip, icon: const Icon(Icons.add_circle_outline), label: Text(tripName == null ? '建立新旅程' : '管理我的旅程')),
+      TextButton.icon(onPressed: onTrip, icon: const Icon(Icons.add_circle_outline), label: Text(tripName == null ? '建立新旅程' : '管理我的旅程')),
     ]),
   );
 }
