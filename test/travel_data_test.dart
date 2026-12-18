@@ -112,4 +112,36 @@ void main(){
     expect(t['data']['每日行程'],hasLength(2));
     expect(t['data']['景點收藏'],hasLength(2));
   });
+  test('AI 具名住宿推薦優先、完整行李逐項匯入且不自動勾選',(){
+    const raw='''
+旅遊名稱：測試兩日遊
+總預算：新臺幣30,000元
+【住宿管理】
+首選：測試甲飯店｜京都車站周邊｜2晚｜房價及空房待確認｜尚未預訂
+備選：測試乙飯店｜交通便利｜待確認｜尚未預訂
+【第1天｜抵達】
+15:00－16:00｜下午｜飯店入住、休息
+【行李清單】
+- [ ] 護照
+- [x] 充電器
+- 雨具
+【官方資料來源】
+待確認
+''';
+    final trip=importAITravelText(raw);
+    final data=trip['data'] as Map;
+    expect((data['住宿管理'] as List).first['text'],contains('測試甲飯店'));
+    expect(data['住宿管理'],hasLength(3));
+    expect((data['行李清單'] as List).map((e)=>e['text']),['護照','充電器','雨具']);
+    expect((data['行李清單'] as List).every((e)=>e['done']==false),isTrue);
+    expect(hotelCandidateName('首選：測試甲飯店｜地址'),'測試甲飯店');
+    expect(parseTravelText(encodeReadableBackup([trip])).single,trip);
+    expect(travelPromptFromText('京都'),contains('【住宿管理】'));
+    expect(travelPromptFromText('京都'),contains('【行李清單】'));
+  });
+  test('缺少行李或飯店的 AI 回答保留基本清單並清楚標示未取得推薦',(){
+    final t=importAITravelText('我的旅程\n早上：出發');
+    expect(t['data']['行李清單'],hasLength(basicPackingItems.length));
+    expect(t['data']['住宿管理'].first['text'],contains('尚未取得'));
+  });
 }

@@ -114,7 +114,17 @@ String? itineraryDayLabel(String text) {
   if(m==null)return null;
   return '第${m.group(1)}天';
 }
-String _cleanLine(String value) => value.trim().replaceFirst(RegExp(r'^#{1,6}\s*'),'').replaceFirst(RegExp(r'^(?:[-*•]\s+)'),'').trim();
+String _cleanLine(String value) {
+  var line=value.trim().replaceFirst(RegExp(r'^#{1,6}\s*'),'').replaceFirst(RegExp(r'^(?:[-*•]\s+)'),'').trim();
+  if(line.startsWith('**')&&line.endsWith('**')&&line.length>4)line=line.substring(2,line.length-2).trim();
+  return line;
+}
+const basicPackingItems=['證件與身分證明','交通票券／訂房資料','手機、充電器與行動電源','換洗衣物','盥洗用品','個人常備藥品','雨具','飲水與隨身用品'];
+String packingItemText(String line)=>line.replaceFirst(RegExp(r'^(?:\[[ xX]\]|[☐☑✓✔]|\d+[.、)]|[-*•])\s*'),'').trim();
+String hotelCandidateName(String line) {
+  final first=line.split(RegExp(r'[｜|]')).first.trim();
+  return first.replaceFirst(RegExp(r'^(?:首選|備選[一二三123]?|推薦|飯店名稱|住宿名稱)\s*[:：]\s*'),'').trim();
+}
 final _timeStart=RegExp(r'^\d{1,2}[:：]\d{2}');
 final _dayHeading=RegExp(r'^【?\s*第\s*([0-9一二三四五六七八九十兩]+)\s*[天日]\s*(?:[｜|：:]\s*.*)?】?$');
 bool _isDayHeading(String l)=>_dayHeading.hasMatch(l)&&!RegExp(r'[｜|：:]\s*\d{1,2}[:：]\d{2}').hasMatch(l)&&(l.startsWith('【')||l.contains('｜')||l.contains('|')||RegExp(r'^第\s*[0-9一二三四五六七八九十兩]+\s*[天日]$').hasMatch(l));
@@ -153,6 +163,7 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
   num budget=0;
   final data=<String,dynamic>{};
   final placeNames=<String>[];
+  final explicitHotels=<String>[];
   void add(String key,String text) {
     final rows=data.putIfAbsent(key,()=> <Map<String,dynamic>>[]) as List;
     if(!rows.any((item)=>item['text']==text))rows.add({'text':text,'amount':0,'done':false});
@@ -183,8 +194,8 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
       else if(content.contains('景點收藏')||content=='景點')phase='attractions';
       else if(content=='每日行程')phase='daily';
       else if(content=='交通票券')phase='transport';
-      else if(content=='住宿管理'||content=='住宿')phase='hotel';
-      else if(content=='行李清單')phase='packing';
+      else if(RegExp(r'住宿|飯店|旅館|酒店').hasMatch(content)&&!content.contains('費用'))phase='hotel';
+      else if(RegExp(r'行李|打包|必帶物品').hasMatch(content))phase='packing';
       else phase='notes';
       if(phase=='notes'||phase=='routes')add('旅行日記',line);
       continue;
@@ -201,8 +212,12 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
     }
     if(phase=='attractions'){final places=_placesFrom(line,route:true).toList();if(places.isEmpty){add('景點收藏',line);}else{for(final p in places)addPlace(p);}continue;}
     if(phase=='transport'){add('交通票券',line);continue;}
-    if(phase=='hotel'){add('住宿管理',line);continue;}
-    if(phase=='packing'){add('行李清單',line);continue;}
+    if(phase=='hotel'){if(!explicitHotels.contains(line))explicitHotels.add(line);continue;}
+    if(phase=='packing'){
+      final item=packingItemText(line);
+      if(item.isNotEmpty&&!RegExp(r'^(?:必備|證件類|衣物類|用品類|電子類|盥洗類|藥品類)[：:]?$').hasMatch(item))add('行李清單',item);
+      continue;
+    }
     if(phase=='notes'||phase=='intro'){add('旅行日記',line);continue;}
     final detected=itineraryDayLabel(line);
     if(detected!=null)day=detected;
@@ -214,12 +229,33 @@ Map<String,dynamic> importPlainTravelText(String raw,{String title=''}) {
     if(RegExp(r'飯店入住|辦理退房|住宿預估|旅館入住|酒店入住|住宿費').hasMatch(line))add('住宿管理',row);
   }
   for(final place in placeNames)add('景點收藏',place);
+  // 明確飯店推薦優先，行程內的入住／退房時間仍保留以便編輯。
+  if(explicitHotels.isNotEmpty) {
+    final rows=(data['住宿管理'] as List?)??[];
+    data['住宿管理']=<Map<String,dynamic>>[
+      for(final line in explicitHotels) {'text':line,'amount':0,'done':false},
+      for(final row in rows) if(!explicitHotels.contains(row['text']))Map<String,dynamic>.from(row as Map),
+    ];
+  }
   data.putIfAbsent('每日行程',()=>[]);
   // 若只有非結構化的資料，仍保留可編輯原文，不擅自捏造行程。
   if(data['每日行程']!.isEmpty&&data.length<=2&&!hasDayHeaders) {
     for(final line in lines)add('每日行程',line);
   }
   return {'name':name,'budget':budget,'data':data};
+}
+
+/// AI 回答匯入時補上基本行李項目（旅行區域、季節專屬項目由 AI 提供）。
+Map<String,dynamic> importAITravelText(String raw,{String title=''}) {
+  final trip=importPlainTravelText(raw,title:title);
+  final data=trip['data'] as Map;
+  if((data['行李清單'] as List?)?.isNotEmpty!=true) {
+    data['行李清單']=[for(final item in basicPackingItems) {'text':item,'done':false,'amount':0}];
+  }
+  if((data['住宿管理'] as List?)?.isNotEmpty!=true) {
+    data['住宿管理']=[{'text':'尚未取得具名住宿推薦，請向 AI 補充或自行新增（未預訂）。','done':false,'amount':0}];
+  }
+  return trip;
 }
 
 List<Map<String,dynamic>> parseTravelText(String raw,{String title=''}) {
@@ -277,7 +313,12 @@ List<Map<String,dynamic>> parseTravelText(String raw,{String title=''}) {
 }
 
 String travelPromptFromText(String request) =>
-  '請依下列旅遊需求，用臺灣繁體中文規劃適合的行程。逐日列出早上、中午、下午及晚上的活動、交通、休息時間與預估費用，使用純文字：第一行「旅遊名稱：…」，接著「總預算：新臺幣…元」；每日以「【第1天｜主題】」標題開頭，每個活動一行「08:00－09:00｜早上｜景點或活動｜交通及預估費用」。另列「【景點收藏】」每行一個景點名稱、「【全程預算統計】」、「【官方資料來源】」，不要用 JSON 或表格。請提供可查證的資料來源，無法確認的景點、價格、營業時間或班次寫「待確認」，不要聲稱已預訂。\n\n旅遊需求：\n${request.trim()}';
+  '請依下列旅遊需求，用臺灣繁體中文規劃適合的行程。第一行「旅遊名稱：…」，第二行「總預算：新臺幣…元」。'
+  '先根據目的地、日期、人數、預算、交通便利性及步行限制搜尋並推薦住宿。'
+  '使用「【住宿管理】」標題，每行一間飯店，格式「首選：飯店完整名稱（當地語／英文名）｜地區與地址｜入住及退房日期（未指定寫待確認）｜房型及晚數｜每晚及全程預估費用｜最近車站與步行條件｜推薦理由｜官方網站或可信來源｜尚未預訂」。再列1至2間備選；未能查證的名稱、價格、空房、距離及網址不要編造，寫待確認；若沒有搜尋能力，誠實標示未查證。'
+  '每日以「【第1天｜主題】」標題開頭，每個活動獨立一行「08:00－09:00｜早上｜景點或活動｜交通及預估費用」，保留休息時間，住宿以首選飯店作為行程起點。'
+  '另列「【景點收藏】」每行一個確切景點名稱、「【交通票券】」、「【行李清單】」每行一件可勾選物品，依目的地天候、季節、天數、人數、交通、住宿及旅行活動規劃，含證件、充電設備、衣物、鞋、盥洗用品、個人常備用品及特殊需求。所有行李狀態留空，不代替旅客勾選。'
+  '最後列「【全程預算統計】」、「【官方資料來源】」、「【出發前注意事項】」。住宿首選納入總預算，備選不重複計價。使用純文字，不要用 JSON 或表格；未確認資訊寫待確認，絕不聲稱已訂房或預訂。\n\n旅遊需求：\n${request.trim()}';
 
 /// 本機草稿使用同一份自然語言需求；天數不明時先產生一天。
 Map<String,dynamic> localDraftFromText(String request,{String title=''}) {

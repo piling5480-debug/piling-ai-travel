@@ -7,7 +7,33 @@ on:
 permissions:
   contents: write
 jobs:
+  cloud-permissions:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_test_only
+          POSTGRES_DB: travel_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify collaboration SQL and permission boundaries
+        env:
+          PGPASSWORD: ci_test_only
+        run: |
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          psql -h 127.0.0.1 -U postgres -d travel_ci -v ON_ERROR_STOP=1 -f supabase/tests/ci_auth_stub.sql
+          psql -h 127.0.0.1 -U postgres -d travel_ci -v ON_ERROR_STOP=1 -f supabase/migrations/202612180001_shared_travel.sql
+          psql -h 127.0.0.1 -U postgres -d travel_ci -v ON_ERROR_STOP=1 -f supabase/tests/ci_collaboration.sql
   build:
+    needs: cloud-permissions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -37,10 +63,10 @@ jobs:
         with:
           files: Piling-AI-Travel.apk
           prerelease: true
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.4-preview.{0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.5-preview.{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          name: 碧玲のAI旅行管家 智慧分類版
+          name: 碧玲のAI旅行管家 旅伴協作版
           body: |
-            智慧分類每日行程、景點收藏、交通、住宿與總預算；舊行程可建立分類副本。開發預覽 APK，未完成手機實機驗收。
+            AI 住宿推薦與可勾選行李清單、旅程文字分享及雲端協作介面（需啟用後端）。開發預覽 APK，未完成手機實機驗收。
             提醒：此版本使用測試簽署，可能無法直接覆蓋先前的 APK。
 

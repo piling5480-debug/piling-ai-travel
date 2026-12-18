@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:piling_ai_travel/travel_collaboration.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:piling_ai_travel/main.dart';
@@ -131,5 +133,42 @@ void main() {
     expect(find.text('天龍寺'),findsOneWidget);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('行李清單勾選會保存', (tester) async {
+    tester.view.physicalSize=const Size(375,812);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({'mode':0,'trips':jsonEncode([{'name':'行李測試','budget':1000,'data':{'行李清單':[{'text':'護照','amount':0,'done':false},{'text':'雨傘','amount':0,'done':false}]}}])});
+    final prefs=await SharedPreferences.getInstance();
+    await tester.pumpWidget(TravelApp(prefs:prefs));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('旅程'));
+    await tester.pumpAndSettle();
+    final packing=find.text('行李清單（2 項）');
+    await tester.scrollUntilVisible(packing,100,scrollable:find.byType(Scrollable).first);
+    await tester.tap(packing);await tester.pumpAndSettle();
+    expect(find.text('已準備 0／2 項'),findsOneWidget);
+    await tester.tap(find.byType(Checkbox).first);await tester.pumpAndSettle();
+    expect(find.text('已準備 1／2 項'),findsOneWidget);
+    expect(jsonDecode(prefs.getString('trips')!)[0]['data']['行李清單'][0]['done'],isTrue);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('未設定共享資料庫不假裝可加入', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home:TravelCollaborationPage(localTrip:null,client:null,accountConfigured:false)));
+    expect(find.text('複製此旅程文字'),findsOneWidget);
+    expect(find.textContaining('雲端服務尚未設定'),findsOneWidget);
+    expect(find.text('加入共同旅程'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+  test('共同旅程權限與邀請碼識別',(){
+    expect(canEditSharedTrip('owner'),isTrue);
+    expect(canEditSharedTrip('editor'),isTrue);
+    expect(canEditSharedTrip('viewer'),isFalse);
+    expect(canManageSharedTrip('editor'),isFalse);
+    expect(canManageSharedTrip('owner'),isTrue);
+    expect(invitationCode('邀請：12345678-1234-1234-1234-1234567890ab'),'12345678-1234-1234-1234-1234567890ab');
+    expect(invitationCode('無效'),isNull);
   });
 }

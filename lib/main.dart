@@ -11,6 +11,7 @@ import 'package:printing/printing.dart';
 import 'travel_style.dart';
 import 'travel_data.dart';
 import 'travel_import_page.dart';
+import 'travel_collaboration.dart';
 
 const channel = MethodChannel('com.piling.aitravel/alarm');
 const api = String.fromEnvironment('AI_ENDPOINT');
@@ -153,9 +154,9 @@ class _TravelState extends State<TravelApp> {
   }
   Future<void> saveAIAnswer() async {
     try{
-      final t=importPlainTravelText(aiAnswer.text,title:aiName.text);
+      final t=importAITravelText(aiAnswer.text,title:aiName.text);
       final count=(t['data']['每日行程'] as List).length;
-      final ok=await showDialog<bool>(context:navKey.currentContext!,builder:(c)=>AlertDialog(scrollable:true,title:const Text('確認儲存旅程'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['name'] as String,style:const TextStyle(fontWeight:FontWeight.bold)),Text('每日行程 $count 項，仍可逐項編輯。'),for(final section in ['景點收藏','交通票券','住宿管理','旅行日記']) if((t['data'][section] as List?)?.isNotEmpty==true) Text('$section：${(t['data'][section] as List).length} 項'),if((t['budget'] as num)>0) Text('總預算：NT\$${t['budget']}（預估，不是實際支出）'),const SizedBox(height:8),for(final x in (t['data']['每日行程'] as List).take(3))Text('• ${x['text']}',maxLines:3,overflow:TextOverflow.ellipsis),const Text('AI 建議的景點、價格與交通請自行查證。')]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('繼續編輯')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('儲存旅程'))]));
+      final ok=await showDialog<bool>(context:navKey.currentContext!,builder:(c)=>AlertDialog(scrollable:true,title:const Text('確認儲存旅程'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['name'] as String,style:const TextStyle(fontWeight:FontWeight.bold)),Text('每日行程 $count 項，仍可逐項編輯。'),for(final section in ['景點收藏','交通票券','住宿管理','行李清單','旅行日記']) if((t['data'][section] as List?)?.isNotEmpty==true) Text('$section：${(t['data'][section] as List).length} 項'),if((t['budget'] as num)>0) Text('總預算：NT\$${t['budget']}（預估，不是實際支出）'),const SizedBox(height:8),for(final x in (t['data']['每日行程'] as List).take(3))Text('• ${x['text']}',maxLines:3,overflow:TextOverflow.ellipsis),const Text('AI 建議的景點、價格與交通請自行查證。')]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('繼續編輯')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('儲存旅程'))]));
       if(ok!=true||!mounted)return;
       await storeTrip(t);
       aiAnswer.clear();aiStatus='';await persistDraft();
@@ -244,6 +245,8 @@ class _TravelState extends State<TravelApp> {
         OutlinedButton(onPressed:()async{final v=double.tryParse(await ask('總預算')??'');if(v!=null&&v.isFinite&&v>=0){trip!['budget']=v;await save();refresh((){});}},child:const Text('設定預算')),
         const Text('匯入的預估費用保留在行程及旅行日記，不列為實際支出。'),
       ]);
+      if(key=='行李清單')widgets.add(Card(color:TravelPalette.mint,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Text('已準備 ${rows.where((e)=>e['done']==true).length}／${rows.length} 項',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:19)),const SizedBox(height:8),LinearProgressIndicator(value:rows.isEmpty?0:rows.where((e)=>e['done']==true).length/rows.length),const SizedBox(height:8),const Text('準備完成後打勾，點選文字可編輯。')]))));
+      if(key=='住宿管理')widgets.add(const Card(color:TravelPalette.lilac,child:Padding(padding:EdgeInsets.all(12),child:Text('AI 推薦為候選飯店，尚未訂房。請確認實際日期、房價、空房及位置；點選文字可修改。'))));
       if(rows.isEmpty)widgets.add(const Padding(padding:EdgeInsets.all(16),child:Text('尚無項目，可新增內容或由旅程頁匯入文字。')));
       for(final e in rows) {
         final text=e['text'].toString();
@@ -255,7 +258,7 @@ class _TravelState extends State<TravelApp> {
         widgets.add(Card(child:ListTile(title:Text(text),subtitle:key=='旅遊記帳'?Text('NT\$${e['amount']}'):null,
           leading:key=='行李清單'?Checkbox(value:e['done']==true,onChanged:(v)async{e['done']=v;await save();refresh((){});}):null,
           onTap:()async{final v=await ask('編輯',initial:text);if(v!=null&&v.isNotEmpty){e['text']=v;await save();refresh((){});}},
-          trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='map'){await openMap(text);}else{entries(key).remove(e);await save();refresh((){});}},itemBuilder:(_)=>[const PopupMenuItem(value:'map',child:Text('開啟地圖')),const PopupMenuItem(value:'delete',child:Text('刪除'))]))));
+          trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='map'){await openMap(key=='住宿管理'?hotelCandidateName(text):text);}else{entries(key).remove(e);await save();refresh((){});}},itemBuilder:(_)=>[const PopupMenuItem(value:'map',child:Text('開啟地圖')),const PopupMenuItem(value:'delete',child:Text('刪除'))]))));
       }
       return Scaffold(appBar:AppBar(title:Text('$key（${rows.length}）')),floatingActionButton:FloatingActionButton.extended(onPressed:()async{await addEntry(key);refresh((){});},icon:const Icon(Icons.add),label:const Text('新增')),body:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,100),children:widgets));
     })));
@@ -310,11 +313,16 @@ class _TravelState extends State<TravelApp> {
       const Center(child:Text('碧玲のAI生活研究室')),
     ];
   }
+  void openCollaboration() {
+    navKey.currentState!.push(MaterialPageRoute(builder:(_)=>TravelCollaborationPage(localTrip:trip,client:signedIn?Supabase.instance.client:null,accountConfigured:accountConfigured)));
+  }
   List<Widget> tripContent()=>[
     section('我的旅程'),
     FilledButton.icon(onPressed:addTrip,icon:const Icon(Icons.add),label:const Text('新增旅程')),
     const SizedBox(height:8),
     OutlinedButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.content_paste),label:const Text('直接匯入旅遊文字')),
+    const SizedBox(height:8),
+    FilledButton.icon(onPressed:openCollaboration,icon:const Icon(Icons.groups_outlined),label:const Text('旅伴共享／加入共同旅程')),
     if(trips.isEmpty) const Padding(padding:EdgeInsets.all(16),child:Text('還沒有旅程，先建立一趟旅行吧！')),
     for(int i=0;i<trips.length;i++) Card(color:selected==i?TravelPalette.blue:Colors.white,child:ListTile(title:Text(trips[i]['name']),selected:selected==i,onTap:()=>setState(()=>selected=i),leading:const Icon(Icons.route),trailing:selected==i?const Icon(Icons.check_circle):null)),
     if(trip!=null)...[
@@ -344,7 +352,7 @@ class _TravelState extends State<TravelApp> {
   ];
   List<Widget> aiContent()=>[
     Row(children:[const TravelArt('ai',size:54),const SizedBox(width:12),Expanded(child:section('AI 旅遊規劃'))]),
-    const Text('輸入一次需求即可規劃，回答可直接變成你的旅程。'),
+    const Text('輸入一次需求，AI 規劃每日行程、具名住宿推薦、景點、交通與行李清單，確認後一併儲存。'),
     TextButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.content_paste),label:const Text('已有旅遊文字？直接匯入')),
     const SizedBox(height:10),
     Card(color:TravelPalette.lilac,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -397,13 +405,15 @@ class _TravelState extends State<TravelApp> {
       const SizedBox(height:8),
       FilledButton.icon(onPressed:()async{try{if(signedIn){await Supabase.instance.client.auth.signOut();if(mounted)setState((){});}else{await Supabase.instance.client.auth.signInWithOAuth(OAuthProvider.google,redirectTo:'com.piling.aitravel://login-callback');}}catch(e){msg('登入／登出失敗');}},icon:Icon(signedIn?Icons.logout:Icons.login),label:Text(signedIn?'登出':'Google 登入')),
     ]else const Padding(padding:EdgeInsets.all(10),child:Text('Google 登入尚未完成雲端服務設定。訪客模式可正常使用，不需要登入。')),
+    section('旅伴共享'),
+    OutlinedButton.icon(onPressed:openCollaboration,icon:const Icon(Icons.groups_outlined),label:const Text('共同旅程與邀請碼')),
     section('旅程備份與還原'),
     OutlinedButton.icon(onPressed:backupTrips,icon:const Icon(Icons.content_copy),label:const Text('複製旅程純文字備份')),
     const SizedBox(height:8),
     OutlinedButton.icon(onPressed:restoreTrips,icon:const Icon(Icons.restore),label:const Text('貼上文字／匯入旅程')),
     const Padding(padding:EdgeInsets.all(8),child:Text('可直接貼一般旅遊文字或完整備份。匯入不覆蓋原有旅程；集合提醒需重新設定。')),
     const SizedBox(height:16),
-    const Center(child:Text('V1.0.4・智慧分類版')),
+    const Center(child:Text('V1.0.5・旅伴協作版')),
     const Center(child:Text('碧玲のAI生活研究室')),
   ];
   @override Widget build(BuildContext context)=>MaterialApp(
